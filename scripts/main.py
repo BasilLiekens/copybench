@@ -9,32 +9,32 @@ import copybench
 
 
 ## Function definitions
-def single_copy_np_finiteness(a: ArrayLike):
+def single_copy_np(a: ArrayLike):
     a1 = np.asarray_chkfinite(a)
     return copybench.single_copy(a1, False)
 
 
-def single_copy_native_finiteness(a: ArrayLike):
+def single_copy_native(a: ArrayLike):
     a1 = np.asarray(a)
     return copybench.single_copy(a1, True)
 
 
-def single_copy_no_finiteness(a: ArrayLike):
+def single_copy_none(a: ArrayLike):
     a1 = np.asarray(a)
     return copybench.single_copy(a1, False)
 
 
-def blocked_copy_np_finiteness(a: ArrayLike):
+def blocked_copy_np(a: ArrayLike):
     a1 = np.asarray_chkfinite(a)
     return copybench.blocked_copy(a1, False)
 
 
-def blocked_copy_native_finiteness(a: ArrayLike):
+def blocked_copy_native(a: ArrayLike):
     a1 = np.asarray(a)
     return copybench.blocked_copy(a1, True)
 
 
-def blocked_copy_no_finiteness(a: ArrayLike):
+def blocked_copy_none(a: ArrayLike):
     a1 = np.asarray(a)
     return copybench.blocked_copy(a1, False)
 
@@ -62,28 +62,28 @@ def run_experiment(
 
 def main():
     colors = {
-        single_copy_np_finiteness: "tab:blue",
-        single_copy_native_finiteness: "tab:orange",
-        single_copy_no_finiteness: "tab:green",
-        blocked_copy_np_finiteness: "tab:blue",
-        blocked_copy_native_finiteness: "tab:orange",
-        blocked_copy_no_finiteness: "tab:green",
+        single_copy_np: "tab:blue",
+        single_copy_native: "tab:orange",
+        single_copy_none: "tab:green",
+        blocked_copy_np: "tab:blue",
+        blocked_copy_native: "tab:orange",
+        blocked_copy_none: "tab:green",
     }
     linestyles = {
-        single_copy_np_finiteness: "-",
-        single_copy_native_finiteness: "-",
-        single_copy_no_finiteness: "-",
-        blocked_copy_np_finiteness: "--",
-        blocked_copy_native_finiteness: "--",
-        blocked_copy_no_finiteness: "--",
+        single_copy_np: "-",
+        single_copy_native: "-",
+        single_copy_none: "-",
+        blocked_copy_np: "--",
+        blocked_copy_native: "--",
+        blocked_copy_none: "--",
     }
     labels = {
-        single_copy_np_finiteness: "single copy (np)",
-        single_copy_native_finiteness: "single copy (native)",
-        single_copy_no_finiteness: "single copy (none)",
-        blocked_copy_np_finiteness: "blocked copy (np)",
-        blocked_copy_native_finiteness: "blocked copy (native)",
-        blocked_copy_no_finiteness: "blocked copy (none)",
+        single_copy_np: "single copy (np)",
+        single_copy_native: "single copy (native)",
+        single_copy_none: "single copy (none)",
+        blocked_copy_np: "blocked copy (np)",
+        blocked_copy_native: "blocked copy (native)",
+        blocked_copy_none: "blocked copy (none)",
     }
     markers = {"C": "o", "F": "x", "None": "v"}
 
