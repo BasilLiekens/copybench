@@ -314,5 +314,5 @@ template <typename T>
 bool copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n, const npy_intp s0,
                         const npy_intp s1, const npy_intp ld, const bool check_finite) {
     return check_finite ? _copy_transposed_v2<T, true>(dst, src, m, n, s0, s1, ld)
-                        : _copy_transposed<T, false>(dst, src, m, n, s0, s1, ld);
+                        : _copy_transposed_v2<T, false>(dst, src, m, n, s0, s1, ld);
 }
