@@ -3,11 +3,44 @@ from collections.abc import Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
+from numpy.typing import ArrayLike
 
 import copybench
 
 
-def runtest(
+## Function definitions
+def single_copy_np_finiteness(a: ArrayLike):
+    a1 = np.asarray_chkfinite(a)
+    return copybench.single_copy(a1, False)
+
+
+def single_copy_native_finiteness(a: ArrayLike):
+    a1 = np.asarray(a)
+    return copybench.single_copy(a1, True)
+
+
+def single_copy_no_finiteness(a: ArrayLike):
+    a1 = np.asarray(a)
+    return copybench.single_copy(a1, False)
+
+
+def blocked_copy_np_finiteness(a: ArrayLike):
+    a1 = np.asarray_chkfinite(a)
+    return copybench.blocked_copy(a1, False)
+
+
+def blocked_copy_native_finiteness(a: ArrayLike):
+    a1 = np.asarray(a)
+    return copybench.blocked_copy(a1, True)
+
+
+def blocked_copy_no_finiteness(a: ArrayLike):
+    a1 = np.asarray(a)
+    return copybench.blocked_copy(a1, False)
+
+
+## Helper function for timing
+def run_experiment(
     m: int, n: int, dtype: np.dtype, order: str, f: Callable, nRuns: int
 ) -> float:
     rng = np.random.default_rng(seed=42)
@@ -29,17 +62,33 @@ def runtest(
 
 def main():
     colors = {
-        copybench.single_copy: "tab:blue",
-        copybench.blocked_copy: "tab:orange",
+        single_copy_np_finiteness: "tab:blue",
+        single_copy_native_finiteness: "tab:orange",
+        single_copy_no_finiteness: "tab:green",
+        blocked_copy_np_finiteness: "tab:blue",
+        blocked_copy_native_finiteness: "tab:orange",
+        blocked_copy_no_finiteness: "tab:green",
+    }
+    linestyles = {
+        single_copy_np_finiteness: "-",
+        single_copy_native_finiteness: "-",
+        single_copy_no_finiteness: "-",
+        blocked_copy_np_finiteness: "--",
+        blocked_copy_native_finiteness: "--",
+        blocked_copy_no_finiteness: "--",
     }
     labels = {
-        copybench.single_copy: "naive copy",
-        copybench.blocked_copy: "blocked copy",
+        single_copy_np_finiteness: "single copy (np)",
+        single_copy_native_finiteness: "single copy (native)",
+        single_copy_no_finiteness: "single copy (none)",
+        blocked_copy_np_finiteness: "blocked copy (np)",
+        blocked_copy_native_finiteness: "blocked copy (native)",
+        blocked_copy_no_finiteness: "blocked copy (none)",
     }
     markers = {"C": "o", "F": "x", "None": "v"}
 
-    funcs = [copybench.single_copy, copybench.blocked_copy]
-    orderings = ["None", "C", "F"]
+    funcs = colors.keys()
+    orderings = ["C", "F", "None"]
 
     sizes = [10, 12, 14, 16, 20, 26, 32, 64, 128, 256, 512, 1024, 2048]
     nRuns = 10
@@ -50,7 +99,7 @@ def main():
     for order in orderings:
         for func in funcs:
             times = [
-                runtest(size, size, np.dtype("float64"), order, func, nRuns)
+                run_experiment(size, size, np.dtype("float64"), order, func, nRuns)
                 for size in sizes
             ]
             ax.loglog(
@@ -58,8 +107,9 @@ def main():
                 times,
                 c=colors[func],
                 marker=markers[order],
+                linestyle=linestyles[func],
                 lw=2,
-                label=f"{labels[func]}, {order}-ordered",
+                label=f"{labels[func]}, {order}-order",
             )
 
     ax.set(

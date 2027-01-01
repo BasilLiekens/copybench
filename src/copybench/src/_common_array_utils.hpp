@@ -6,13 +6,42 @@
 #include "numpy/arrayobject.h"
 
 //------------------------------------------------------------------------
-// Convenience aliases
+// Convenience aliases, copied from SciPy
 //------------------------------------------------------------------------
 
 using f32 = float;
 using f64 = double;
 using c64 = std::complex<float>;
 using c128 = std::complex<double>;
+
+template <class T>
+struct real_of {
+    using type = T;
+};
+template <class T>
+struct real_of<std::complex<T>> {
+    using type = T;
+};
+template <class T>
+using real_of_t = typename real_of<T>::type;
+
+template <class T>
+struct complex_of {
+    using type = std::complex<T>;
+};
+template <class T>
+struct complex_of<std::complex<T>> {
+    using type = std::complex<T>;
+};
+template <class T>
+using complex_of_t = typename complex_of<T>::type;
+
+template <class T>
+struct is_complex : std::false_type {};
+template <class T>
+struct is_complex<std::complex<T>> : std::true_type {};
+template <class T>
+inline constexpr bool is_complex_v = is_complex<T>::value;
 
 //------------------------------------------------------------------------
 // Helper functions
@@ -49,15 +78,27 @@ void dispatch_dtype(const int typenum, T &&f) {
 // Copying strategies
 //------------------------------------------------------------------------
 
+template <typename T>
+inline bool _validate(const T data_ij, bool all_finite) {
+    if constexpr (is_complex_v<T>) {
+        all_finite = all_finite && isfinite(real(data_ij)) && isfinite(imag(data_ij));
+    } else {
+        all_finite = all_finite && isfinite(data_ij);
+    }
+
+    return all_finite;
+};
+
 /*
  * Copy m-by-n slice from slice_ptr to dst. Used for the naive single copy strategy.
  *
  * Copied straight from scipy.
  */
-template <typename T>
-void copy_transposed(T *dst, const T *slice_ptr, const npy_intp m, const npy_intp n,
-                     const npy_intp s0, const npy_intp s1, const npy_intp ld) {
+template <typename T, bool check_finite>
+bool _copy_transposed(T *dst, const T *slice_ptr, const npy_intp m, const npy_intp n,
+                      const npy_intp s0, const npy_intp s1, const npy_intp ld) {
     const char *base = reinterpret_cast<const char *>(slice_ptr);
+    bool all_finite = true;
 
     // Walk along the smallest stride, account for strides possibly being negative
     std::uint64_t abs_s0 = s0 < 0 ? 0 - static_cast<uint64_t>(s0) : s0;
@@ -67,7 +108,12 @@ void copy_transposed(T *dst, const T *slice_ptr, const npy_intp m, const npy_int
         for (npy_intp i = 0; i < m; i++) {
             const char *src_row = base + i * s0;
             for (npy_intp j = 0; j < n; j++) {
-                dst[i + j * ld] = *reinterpret_cast<const T *>(src_row + j * s1);
+                const T data_ij = *reinterpret_cast<const T *>(src_row + j * s1);
+                dst[i + j * ld] = data_ij;
+
+                if constexpr (check_finite) {
+                    all_finite = _validate(data_ij, all_finite);
+                }
             }
         }
     } else {
@@ -75,10 +121,24 @@ void copy_transposed(T *dst, const T *slice_ptr, const npy_intp m, const npy_int
             const char *src_col = base + i * s1;
             T *dst_col = dst + i * ld;
             for (npy_intp j = 0; j < m; j++) {
-                dst_col[j] = *reinterpret_cast<const T *>(src_col + j * s0);
+                const T data_ij = *reinterpret_cast<const T *>(src_col + j * s0);
+                dst_col[j] = data_ij;
+
+                if constexpr (check_finite) {
+                    all_finite = _validate(data_ij, all_finite);
+                }
             }
         }
     }
+
+    return all_finite;
+}
+
+template <typename T>
+bool copy_transposed(T *dst, const T *src, const npy_intp m, const npy_intp n, const npy_intp s0,
+                     const npy_intp s1, const npy_intp ld, const bool check_finite) {
+    return check_finite ? _copy_transposed<T, true>(dst, src, m, n, s0, s1, ld)
+                        : _copy_transposed<T, false>(dst, src, m, n, s0, s1, ld);
 }
 
 /*
@@ -89,9 +149,9 @@ void copy_transposed(T *dst, const T *slice_ptr, const npy_intp m, const npy_int
  *
  * New strategy proposal that uses partitioning and a single copy strategy.
  */
-template <typename T>
-void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n, const npy_intp s0,
-                        const npy_intp s1, const npy_intp ld) {
+template <typename T, bool check_finite>
+bool _copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n,
+                         const npy_intp s0, const npy_intp s1, const npy_intp ld) {
     // For larger matrices (n >= 8), the array is partitioned as:
     // [       |   ]
     // [   A   |   ]
@@ -103,6 +163,7 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
     // and if exist, B is the bottom edge, C is the right pane.
     // Perform strided reads and sequential writes.
     const char *base = reinterpret_cast<const char *>(src);
+    bool all_finite = true;
 
     // Walk along the smallest stride, account for strides possibly being negative
     std::uint64_t abs_s0 = s0 < 0 ? 0 - static_cast<uint64_t>(s0) : s0;
@@ -122,7 +183,12 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
                 for (npy_intp i = 0; i < block_size; i++) {
                     const char *src_row = src_origin + i * s0;
                     for (npy_intp j = 0; j < block_size; j++) {
-                        dst_origin[i + j * ld] = *reinterpret_cast<const T *>(src_row + j * s1);
+                        const T data_ij = *reinterpret_cast<const T *>(src_row + j * s1);
+                        dst_origin[i + j * ld] = data_ij;
+
+                        if constexpr (check_finite) {
+                            all_finite = _validate(data_ij, all_finite);
+                        }
                     }
                 }
             }
@@ -137,7 +203,12 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
                     const char *src_col = src_origin + i * s1;
                     T *dst_col = dst_origin + i * ld;
                     for (npy_intp j = 0; j < block_size; j++) {
-                        dst_col[j] = *reinterpret_cast<const T *>(src_col + j * s0);
+                        const T data_ij = *reinterpret_cast<const T *>(src_col + j * s0);
+                        dst_col[j] = data_ij;
+
+                        if constexpr (check_finite) {
+                            all_finite = _validate(data_ij, all_finite);
+                        }
                     }
                 }
             }
@@ -159,8 +230,12 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
                 for (npy_intp i = 0; i < m_remain; i++) {
                     const char *src_row = src_block_origin + i * s0;
                     for (npy_intp j = 0; j < block_size; j++) {
-                        dst_block_origin[i + j * ld] =
-                            *reinterpret_cast<const T *>(src_row + j * s1);
+                        const T data_ij = *reinterpret_cast<const T *>(src_row + j * s1);
+                        dst_block_origin[i + j * ld] = data_ij;
+
+                        if constexpr (check_finite) {
+                            all_finite = _validate(data_ij, all_finite);
+                        }
                     }
                 }
             }
@@ -173,7 +248,12 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
                     const char *src_col = src_block_origin + i * s1;
                     T *dst_col = dst_block_origin + i * ld;
                     for (npy_intp j = 0; j < m_remain; j++) {
-                        dst_col[j] = *reinterpret_cast<const T *>(src_col + j * s0);
+                        const T data_ij = *reinterpret_cast<const T *>(src_col + j * s0);
+                        dst_col[j] = data_ij;
+
+                        if constexpr (check_finite) {
+                            all_finite = _validate(data_ij, all_finite);
+                        }
                     }
                 }
             }
@@ -190,7 +270,12 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
             for (npy_intp i = 0; i < m; i++) {
                 const char *src_row = src_origin + i * s0;
                 for (npy_intp j = 0; j < n_remain; j++) {
-                    dst_origin[i + j * ld] = *reinterpret_cast<const T *>(src_row + j * s1);
+                    const T data_ij = *reinterpret_cast<const T *>(src_row + j * s1);
+                    dst_origin[i + j * ld] = data_ij;
+
+                    if constexpr (check_finite) {
+                        all_finite = _validate(data_ij, all_finite);
+                    }
                 }
             }
         } else { // Walk along columns
@@ -198,9 +283,23 @@ void copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
                 const char *src_col = src_origin + i * s1;
                 T *dst_col = dst_origin + i * ld;
                 for (npy_intp j = 0; j < m; j++) {
-                    dst_col[j] = *reinterpret_cast<const T *>(src_col + j * s0);
+                    const T data_ij = *reinterpret_cast<const T *>(src_col + j * s0);
+                    dst_col[j] = data_ij;
+
+                    if constexpr (check_finite) {
+                        all_finite = _validate(data_ij, all_finite);
+                    }
                 }
             }
         }
     }
+
+    return all_finite;
+}
+
+template <typename T>
+bool copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n, const npy_intp s0,
+                        const npy_intp s1, const npy_intp ld, const bool check_finite) {
+    return check_finite ? _copy_transposed_v2<T, true>(dst, src, m, n, s0, s1, ld)
+                        : _copy_transposed<T, false>(dst, src, m, n, s0, s1, ld);
 }
