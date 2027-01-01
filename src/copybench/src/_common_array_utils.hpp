@@ -90,9 +90,16 @@ inline bool _validate(const T data_ij, bool all_finite) {
 };
 
 /*
- * Copy m-by-n slice from slice_ptr to dst. Used for the naive single copy strategy.
+ * @brief Copy m-by-n slice from slice_ptr into F-ordered dst. Naive single copy strategy,
+ * basic implementation copied from SciPy with the addition of finiteness checks.
  *
- * Copied straight from scipy.
+ * @param[out]  dst         On exit, contains an F-ordered version of @p slice_ptr.
+ * @param[in]   slice_ptr   Pointer to the original slice.
+ * @param[in]   m           The number of rows in the slice.
+ * @param[in]   n           The number of columns in the slice.
+ * @param[in]   s0          Strides along the row dimension, in bytes.
+ * @param[in]   s1          Strides along the column dimension, in bytes.
+ * @param[in]   ld          Number of rows of @p dst, >= m.
  */
 template <typename T, bool check_finite>
 bool _copy_transposed(T *dst, const T *slice_ptr, const npy_intp m, const npy_intp n,
@@ -142,12 +149,18 @@ bool copy_transposed(T *dst, const T *src, const npy_intp m, const npy_intp n, c
 }
 
 /*
- * New implementation of the `copy-and-transpose` operation proposed in
- * https://github.com/scipy/scipy/issues/24340#issuecomment-3744412228
+ * @brief Alternative implementation of the `copy-and-transpose` operation performed by
+ * @ref _copy_transposed based on the proposal from
+ * https://github.com/scipy/scipy/issues/24340#issuecomment-3744412228. Modified to take
+ * into account strides of the array and finiteness checks.
  *
- * Added taking into account the strides of the input array.
- *
- * New strategy proposal that uses partitioning and a single copy strategy.
+ * @param[out]  dst         On exit, contains an F-ordered version of @p slice_ptr.
+ * @param[in]   slice_ptr   Pointer to the original slice.
+ * @param[in]   m           The number of rows in the slice.
+ * @param[in]   n           The number of columns in the slice.
+ * @param[in]   s0          Strides along the row dimension, in bytes.
+ * @param[in]   s1          Strides along the column dimension, in bytes.
+ * @param[in]   ld          Number of rows of @p dst, >= m.
  */
 template <typename T, bool check_finite>
 bool _copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n,
