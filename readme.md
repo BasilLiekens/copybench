@@ -1,8 +1,10 @@
 # Copybench
 
-This repository contains some simple benchmark code that is used for [Scipy issue #24340](https://github.com/scipy/scipy/issues/24340). It consists of a simple scripts that runs various "copy-and-transpose" techniques to see the impact of these different memory copying strategies. Since it is code for a Scipy issue, a lot of the code here is copied straight from the [Scipy repository](https://github.com/scipy/scipy).
+This repository contains some simple benchmark code that is used for [Scipy issue #24340](https://github.com/scipy/scipy/issues/24340) and [SciPy issue #27385](https://github.com/scipy/scipy/issues/27385). 
+It contains a number of "copy-and-transpose" techniques that allow to investigate the impact of these different techniques alongside the impact of lumping finiteness checks in them.
+Since the code is used to investigate performance of functions that are intended to be used inside of SciPy, a lot of code in this repository is either copied from or heavily inspired by code from the [SciPy repository](https://github.com/scipy/scipy).
 
 ## Folder structure
-The source code for the package can be found under `src`. This can be installed through `pip install .` which will automatically install all required dependencies. The main script `main.py` is located and can be found under `scripts`.
-
-Running the main script then is simply calling `python scripts/main.py`.
+The source code for the package can be found under `src`. This can be installed through `pip install .` which will automatically install all required dependencies. 
+The main script `main.py` is located in the folder `scripts` and can thus be ran using `python scripts/main.py`.
+A very basic testsuite has been included in the folder `tests`.
