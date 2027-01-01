@@ -18,7 +18,7 @@ class TestSingleCopy:
             a = a + 1j * rng.normal(size=(m, n))
         a = a.astype(dtype, order=order)
 
-        a_p = copybench.single_copy(a, True)
+        a_p = copybench.single_copy(a)
 
         if np.isdtype(dtype, "complex floating"):
             nbytes = 2 * np.finfo(a.dtype).bits / 8
@@ -35,7 +35,7 @@ class TestSingleCopy:
         rng = np.random.default_rng(seed=123456)
         a = rng.normal(size=(2, 3) + (m, n))
 
-        a_p = copybench.single_copy(a, True)
+        a_p = copybench.single_copy(a)
 
         np.testing.assert_array_equal(a, a_p, strict=True)
         nbytes = np.finfo(a.dtype).bits / 8
@@ -43,15 +43,18 @@ class TestSingleCopy:
         assert a_p.strides[-1] == m * nbytes
 
     @pytest.mark.parametrize("val", [np.nan, np.inf, -np.inf])
-    @pytest.mark.parametrize("check_finite", [True, False])
+    @pytest.mark.parametrize("check_finite", [True, False, None])
     def test_check_finite(self, val, check_finite):
         rng = np.random.default_rng(seed=123456)
         a = rng.normal(size=(5, 7))
         a[3, 4] = val
 
-        if check_finite:
+        if check_finite is True or check_finite is None:
             with pytest.raises(ValueError, match="The input array contained"):
-                copybench.single_copy(a, True)
+                if check_finite is True:
+                    copybench.single_copy(a, True)
+                else:
+                    copybench.single_copy(a)
         else:
             a_p = copybench.single_copy(a, False)
             np.testing.assert_array_equal(a, a_p, strict=True)
@@ -71,7 +74,7 @@ class TestBlockedCopy:
             a = a + 1j * rng.normal(size=(m, n))
         a = a.astype(dtype, order=order)
 
-        a_p = copybench.single_copy(a, True)
+        a_p = copybench.single_copy(a)
 
         if np.isdtype(dtype, "complex floating"):
             nbytes = 2 * np.finfo(a.dtype).bits / 8
@@ -88,7 +91,7 @@ class TestBlockedCopy:
         rng = np.random.default_rng(seed=123456)
         a = rng.normal(size=(2, 3) + (m, n))
 
-        a_p = copybench.blocked_copy(a, True)
+        a_p = copybench.blocked_copy(a)
 
         np.testing.assert_array_equal(a, a_p, strict=True)
         nbytes = np.finfo(a.dtype).bits / 8
@@ -96,15 +99,18 @@ class TestBlockedCopy:
         assert a_p.strides[-1] == m * nbytes
 
     @pytest.mark.parametrize("val", [np.nan, np.inf, -np.inf])
-    @pytest.mark.parametrize("check_finite", [True, False])
+    @pytest.mark.parametrize("check_finite", [True, False, None])
     def test_check_finite(self, val, check_finite):
         rng = np.random.default_rng(seed=123456)
         a = rng.normal(size=(5, 7))
         a[3, 4] = val
 
-        if check_finite:
+        if check_finite is True or check_finite is None:
             with pytest.raises(ValueError, match="The input array contained"):
-                copybench.blocked_copy(a, True)
+                if check_finite is True:
+                    copybench.blocked_copy(a, True)
+                else:
+                    copybench.blocked_copy(a)
         else:
             a_p = copybench.blocked_copy(a, False)
             np.testing.assert_array_equal(a, a_p, strict=True)

@@ -11,7 +11,7 @@ static PyObject *single_copy(PyObject *Py_UNUSED(dummy), PyObject *args) {
     PyArrayObject *ap_res = NULL;
     int check_finite = 1;
 
-    if (!PyArg_ParseTuple(args, "O!p", &PyArray_Type, (PyObject **)&ap_Am, &check_finite)) {
+    if (!PyArg_ParseTuple(args, "O!|p", &PyArray_Type, (PyObject **)&ap_Am, &check_finite)) {
         PyErr_SetString(PyExc_ValueError, "Failed to parse arguments.");
         return NULL;
     }
@@ -72,7 +72,7 @@ static PyObject *blocked_copy(PyObject *Py_UNUSED(dummy), PyObject *args) {
     PyArrayObject *ap_res = NULL;
     int check_finite = 1;
 
-    if (!PyArg_ParseTuple(args, ("O!p"), &PyArray_Type, (PyObject **)&ap_Am, &check_finite)) {
+    if (!PyArg_ParseTuple(args, ("O!|p"), &PyArray_Type, (PyObject **)&ap_Am, &check_finite)) {
         PyErr_SetString(PyExc_ValueError, "Failed to parse arguments.");
         return NULL;
     }
