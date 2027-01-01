@@ -11,10 +11,17 @@ def runtest(
     m: int, n: int, dtype: np.dtype, order: str, f: Callable, nRuns: int
 ) -> float:
     rng = np.random.default_rng(seed=42)
-    a = rng.normal(size=(m, n)).astype(dtype, order=order)
-    a_T = f(a)
+    a = rng.normal(size=(m, n)).astype(dtype)
+    if order == "F":
+        a = np.asfortranarray(a)
+    elif order == "None":
+        a = rng.normal(size=(20, m, n)).astype(dtype, order="F")
+        a = a[0, :, :]
+    a_p = f(a)
 
-    assert np.all(a.T == a_T)
+    assert np.all(a == a_p)
+    assert a_p.strides[-2] == np.finfo(dtype).bits / 8
+    assert a_p.strides[-1] == m * np.finfo(dtype).bits / 8
 
     timer = timeit.Timer(lambda: f(a))
     return min(timer.repeat(repeat=5, number=nRuns)) / nRuns
@@ -23,20 +30,18 @@ def runtest(
 def main():
     colors = {
         copybench.single_copy: "tab:blue",
-        copybench.double_copy: "tab:orange",
-        copybench.blocked_copy: "tab:green",
+        copybench.blocked_copy: "tab:orange",
     }
     labels = {
         copybench.single_copy: "single copy (naive)",
-        copybench.double_copy: "double copy",
         copybench.blocked_copy: "single copy (blocked)",
     }
-    markers = {"C": "o", "F": "x"}
+    markers = {"C": "o", "F": "x", "None": "v"}
 
-    funcs = [copybench.single_copy, copybench.double_copy, copybench.blocked_copy]
-    orderings = ["C", "F"]
+    funcs = [copybench.single_copy, copybench.blocked_copy]
+    orderings = ["None", "C", "F"]
 
-    sizes = [10, 12, 14, 16, 20, 26, 32, 64, 128, 256, 512, 1024, 2048, 4096]
+    sizes = [10, 12, 14, 16, 20, 26, 32, 64, 128, 256, 512, 1024, 2048]
     nRuns = 10
 
     fig, ax = plt.subplots()
@@ -45,7 +50,8 @@ def main():
     for order in orderings:
         for func in funcs:
             times = [
-                runtest(size, size, np.float64, order, func, nRuns) for size in sizes
+                runtest(size, size, np.dtype("float64"), order, func, nRuns)
+                for size in sizes
             ]
             ax.loglog(
                 sizes,

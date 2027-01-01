@@ -1,0 +1,59 @@
+#pragma once
+
+#include "numpy/arrayobject.h"
+
+#include "_common_array_utils.hpp"
+
+template <typename T>
+inline void _single_copy(PyArrayObject *ap_Am, T *res) {
+    T *Am_data = (T *)PyArray_DATA(ap_Am);
+    npy_intp ndim = PyArray_NDIM(ap_Am);
+    npy_intp *shape = PyArray_SHAPE(ap_Am);
+    npy_intp *strides = PyArray_STRIDES(ap_Am);
+
+    T *res_ptr = res;
+
+    npy_intp outer_size = 1;
+    for (npy_intp i = 0; i < ndim - 2; i++) {
+        outer_size *= shape[i];
+    }
+
+    npy_intp m = shape[ndim - 2];
+    npy_intp n = shape[ndim - 1];
+
+    // Actual copying, looping mechanism from scipy.
+    for (npy_intp idx = 0; idx < outer_size; idx++) {
+        T *slice_ptr = compute_slice_ptr(idx, Am_data, strides, shape, ndim);
+        copy_transposed(res_ptr, slice_ptr, m, n, strides[ndim - 2], strides[ndim - 1], m);
+
+        res_ptr += m * n; // C-ordered array.
+    }
+}
+
+template <typename T>
+inline void _blocked_copy(PyArrayObject *ap_Am, T *res) {
+    T *Am_data = (T *)PyArray_DATA(ap_Am);
+    npy_intp ndim = PyArray_NDIM(ap_Am);
+    npy_intp *shape = PyArray_SHAPE(ap_Am);
+    npy_intp *strides = PyArray_STRIDES(ap_Am);
+
+    T *res_ptr = res;
+
+    npy_intp outer_size = 1;
+    for (npy_int i = 0; i < ndim - 2; i++) {
+        outer_size *= shape[i];
+    }
+
+    npy_intp m = shape[ndim - 2];
+    npy_intp n = shape[ndim - 1];
+
+    // Actual copying, looping mechanism from scipy.
+    // No need to compute two separate pointers, the
+    // shapes of the two matrices is identical.
+    for (npy_intp idx = 0; idx < outer_size; idx++) {
+        T *slice_ptr = compute_slice_ptr(idx, Am_data, strides, shape, ndim);
+        copy_transposed_v2(res_ptr, slice_ptr, m, n, strides[ndim - 2], strides[ndim - 1], m);
+
+        res_ptr += m * n;
+    }
+}

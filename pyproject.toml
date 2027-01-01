@@ -5,8 +5,9 @@ description = "Benchmark code used in scipy issue #24340"
 readme = "readme.md"
 license = {file = "license.md"}
 authors = [
-    {name = "Basil Liekens", email = "100433776+BasilLiekens@users.noreply.github.com"}
+    {name = "Basil Liekens", email = "basil.liekens@proton.me"}
 ]
+requires-python = ">= 3.14"
 dependencies = [
     "numpy>=2.4.3,<3",
     "matplotlib>=3.10.8,<4",
