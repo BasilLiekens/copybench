@@ -19,7 +19,7 @@ def runtest(
         a = a[0, :, :]
     a_p = f(a)
 
-    assert np.all(a == a_p)
+    assert np.all(a == a_p), f"Copy not equal: {m=}, {n=}, {order=}, {f=}"
     assert a_p.strides[-2] == np.finfo(dtype).bits / 8
     assert a_p.strides[-1] == m * np.finfo(dtype).bits / 8
 
@@ -33,8 +33,8 @@ def main():
         copybench.blocked_copy: "tab:orange",
     }
     labels = {
-        copybench.single_copy: "single copy (naive)",
-        copybench.blocked_copy: "single copy (blocked)",
+        copybench.single_copy: "naive copy",
+        copybench.blocked_copy: "blocked copy",
     }
     markers = {"C": "o", "F": "x", "None": "v"}
 
