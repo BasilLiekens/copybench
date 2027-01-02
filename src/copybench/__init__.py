@@ -1,3 +1,3 @@
-from .cppcopy import blocked_copy, single_copy
+from .cppcopy import avx_copy, blocked_copy, single_copy
 
-__all__ = ["blocked_copy", "single_copy"]
+__all__ = ["avx_copy", "blocked_copy", "single_copy"]

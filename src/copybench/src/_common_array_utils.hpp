@@ -1,7 +1,10 @@
 #pragma once
 
+#include <immintrin.h>
 #include <complex>
 #include <cstdint>
+
+#include <iostream>
 
 #include "numpy/arrayobject.h"
 
@@ -315,4 +318,330 @@ bool copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
                         const npy_intp s1, const npy_intp ld, const bool check_finite) {
     return check_finite ? _copy_transposed_v2<T, true>(dst, src, m, n, s0, s1, ld)
                         : _copy_transposed_v2<T, false>(dst, src, m, n, s0, s1, ld);
+}
+
+//------------------------------------------------------------------------
+// AVX2-based copy-and-transpose implementations
+//------------------------------------------------------------------------
+
+/**
+ * @brief   Check finiteness of all 32 bit floats packed into an avx2 256 bit register.
+ *          Can be used for both 32 bit floats and 64 bit complex numbers. Uses the fact
+ *          that the exponent of NaN and inf is all ones.
+ */
+__attribute__((target("avx2"))) static bool _validate_avx_sc(const __m256 r, bool all_finite) {
+    const __m256i exp_mask = _mm256_set1_epi32(0x7f800000);
+    __m256i exp = _mm256_and_si256(_mm256_castps_si256(r), exp_mask);
+    __m256i tmp = _mm256_cmpeq_epi32(exp, exp_mask);
+    return all_finite && _mm256_testz_si256(tmp, tmp);
+}
+
+/**
+ * @brief   Check finiteness of all 64 bit floats packed into an avx2 256 bit register.
+ *          Can be used for both 64 bit floats and 128 bit complex numbers.
+ */
+__attribute__((target("avx2"))) static bool _validate_avx_dz(const __m256d r, bool all_finite) {
+    const __m256i exp_mask = _mm256_set1_epi64x(0x7ff0000000000000);
+    __m256i exp = _mm256_and_si256(_mm256_castpd_si256(r), exp_mask);
+    __m256i tmp = _mm256_cmpeq_epi64(exp, exp_mask);
+    return all_finite && _mm256_testz_si256(tmp, tmp);
+}
+
+/**
+ * @brief copy-and-transpose operation making use of AVX2 instructions to perform copy-and-tranpose
+ * on input with C-contiguous rows, specialized for real single precision inputs.
+ */
+template <bool check_finite>
+__attribute__((target("avx2"), noinline)) bool
+_copy_transposed_avx_s(f32 *dst, const float *src, const npy_intp m, const npy_intp n,
+                       const npy_intp s0, const npy_intp s1, const npy_intp ld) {
+    bool all_finite = true;
+    const char *base = reinterpret_cast<const char *>(src);
+
+    const npy_intp block_size = 8;
+    const npy_intp m_max = m & ~(block_size - 1);
+    const npy_intp n_max = n & ~(block_size - 1);
+
+    for (npy_intp rb = 0; rb < m_max; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            const char *src_origin = base + cb * s1 + rb * s0;
+            f32 *dst_origin = dst + cb * ld + rb;
+
+            // Load C-contigous rows
+            __m256 r0 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 0 * s0));
+            __m256 r1 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 1 * s0));
+            __m256 r2 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 2 * s0));
+            __m256 r3 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 3 * s0));
+            __m256 r4 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 4 * s0));
+            __m256 r5 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 5 * s0));
+            __m256 r6 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 6 * s0));
+            __m256 r7 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 7 * s0));
+
+            if constexpr (check_finite) {
+                all_finite = _validate_avx_sc(r0, all_finite);
+                all_finite = _validate_avx_sc(r1, all_finite);
+                all_finite = _validate_avx_sc(r2, all_finite);
+                all_finite = _validate_avx_sc(r3, all_finite);
+                all_finite = _validate_avx_sc(r4, all_finite);
+                all_finite = _validate_avx_sc(r5, all_finite);
+                all_finite = _validate_avx_sc(r6, all_finite);
+                all_finite = _validate_avx_sc(r7, all_finite);
+            }
+
+            // Perform transposition
+            __m256 t0 = _mm256_unpacklo_ps(r0, r1);
+            __m256 t1 = _mm256_unpackhi_ps(r0, r1);
+            __m256 t2 = _mm256_unpacklo_ps(r2, r3);
+            __m256 t3 = _mm256_unpackhi_ps(r2, r3);
+            __m256 t4 = _mm256_unpacklo_ps(r4, r5);
+            __m256 t5 = _mm256_unpackhi_ps(r4, r5);
+            __m256 t6 = _mm256_unpacklo_ps(r6, r7);
+            __m256 t7 = _mm256_unpackhi_ps(r6, r7);
+
+            __m256 s0 = _mm256_shuffle_ps(t0, t2, 0x44);
+            __m256 s1 = _mm256_shuffle_ps(t0, t2, 0xee);
+            __m256 s2 = _mm256_shuffle_ps(t1, t3, 0x44);
+            __m256 s3 = _mm256_shuffle_ps(t1, t3, 0xee);
+            __m256 s4 = _mm256_shuffle_ps(t4, t6, 0x44);
+            __m256 s5 = _mm256_shuffle_ps(t4, t6, 0xee);
+            __m256 s6 = _mm256_shuffle_ps(t5, t7, 0x44);
+            __m256 s7 = _mm256_shuffle_ps(t5, t7, 0xee);
+
+            r0 = _mm256_permute2f128_ps(s0, s4, 0x20);
+            r1 = _mm256_permute2f128_ps(s1, s5, 0x20);
+            r2 = _mm256_permute2f128_ps(s2, s6, 0x20);
+            r3 = _mm256_permute2f128_ps(s3, s7, 0x20);
+            r4 = _mm256_permute2f128_ps(s0, s4, 0x31);
+            r5 = _mm256_permute2f128_ps(s1, s5, 0x31);
+            r6 = _mm256_permute2f128_ps(s2, s6, 0x31);
+            r7 = _mm256_permute2f128_ps(s3, s7, 0x31);
+
+            // Store F-contiguous columns
+            _mm256_storeu_ps(dst_origin + 0 * ld, r0);
+            _mm256_storeu_ps(dst_origin + 1 * ld, r1);
+            _mm256_storeu_ps(dst_origin + 2 * ld, r2);
+            _mm256_storeu_ps(dst_origin + 3 * ld, r3);
+            _mm256_storeu_ps(dst_origin + 4 * ld, r4);
+            _mm256_storeu_ps(dst_origin + 5 * ld, r5);
+            _mm256_storeu_ps(dst_origin + 6 * ld, r6);
+            _mm256_storeu_ps(dst_origin + 7 * ld, r7);
+        }
+    }
+
+    // Cover remaining blocks
+    for (npy_intp i = m_max; i < m; i++) {
+        const char *src_row = base + i * s0;
+        for (npy_intp j = 0; j < n_max; j++) {
+            const f32 data_ij = *reinterpret_cast<const f32 *>(src_row + j * s1);
+            dst[i + j * ld] = data_ij;
+
+            if constexpr (check_finite) {
+                all_finite = _validate(data_ij, all_finite);
+            }
+        }
+    }
+
+    for (npy_intp i = n_max; i < n; i++) {
+        f32 *dst_col = dst + i * ld;
+        for (npy_intp j = 0; j < m; j++) {
+            const f32 data_ij = *reinterpret_cast<const f32 *>(base + i * s1 + j * s0);
+            dst_col[j] = data_ij;
+
+            if constexpr (check_finite) {
+                all_finite = _validate(data_ij, all_finite);
+            }
+        }
+    }
+
+    return all_finite;
+}
+
+/**
+ * @brief copy-and-transpose operation making use of AVX2 instructions to perform copy-and-tranpose
+ * on C-ordered input, specialized for double precision inputs.
+ *
+ * This can also be used for single precision complex numbers (c64) since that also requires moving
+ * 64 bits "atomically."
+ */
+template <bool check_finite, bool is_complex>
+__attribute__((target("avx2"), noinline)) bool
+_copy_transposed_avx_cd(f64 *dst, const f64 *src, const npy_intp m, const npy_intp n,
+                        const npy_intp s0, const npy_intp s1, const npy_intp ld) {
+    bool all_finite = true;
+    const char *base = reinterpret_cast<const char *>(src);
+
+    const npy_intp block_size = 4;
+    const npy_intp m_max = m & ~(block_size - 1);
+    const npy_intp n_max = n & ~(block_size - 1);
+
+    for (npy_intp rb = 0; rb < m_max; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            const char *src_origin = base + cb * s1 + rb * s0;
+            f64 *dst_origin = dst + cb * ld + rb;
+
+            // Load C-contigous rows
+            __m256d r0 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 0 * s0));
+            __m256d r1 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 1 * s0));
+            __m256d r2 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 2 * s0));
+            __m256d r3 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 3 * s0));
+
+            if constexpr (check_finite) {
+                if constexpr (is_complex) {
+                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r0), all_finite);
+                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r1), all_finite);
+                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r2), all_finite);
+                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r3), all_finite);
+                } else {
+                    all_finite = _validate_avx_dz(r0, all_finite);
+                    all_finite = _validate_avx_dz(r1, all_finite);
+                    all_finite = _validate_avx_dz(r2, all_finite);
+                    all_finite = _validate_avx_dz(r3, all_finite);
+                }
+            }
+
+            // Perform transposition
+            __m256d t0 = _mm256_unpacklo_pd(r0, r1);
+            __m256d t1 = _mm256_unpackhi_pd(r0, r1);
+            __m256d t2 = _mm256_unpacklo_pd(r2, r3);
+            __m256d t3 = _mm256_unpackhi_pd(r2, r3);
+            r0 = _mm256_permute2f128_pd(t0, t2, 0x20);
+            r1 = _mm256_permute2f128_pd(t1, t3, 0x20);
+            r2 = _mm256_permute2f128_pd(t0, t2, 0x31);
+            r3 = _mm256_permute2f128_pd(t1, t3, 0x31);
+
+            // Store F-contiguous columns
+            _mm256_storeu_pd(dst_origin + 0 * ld, r0);
+            _mm256_storeu_pd(dst_origin + 1 * ld, r1);
+            _mm256_storeu_pd(dst_origin + 2 * ld, r2);
+            _mm256_storeu_pd(dst_origin + 3 * ld, r3);
+        }
+    }
+
+    // Cover remaining blocks
+    for (npy_intp i = m_max; i < m; i++) {
+        const char *src_row = base + i * s0;
+        for (npy_intp j = 0; j < n_max; j++) {
+            const f64 data_ij = *reinterpret_cast<const f64 *>(src_row + j * s1);
+            dst[i + j * ld] = data_ij;
+
+            if constexpr (check_finite) {
+                if constexpr (is_complex) {
+                    all_finite = _validate(static_cast<const c64>(data_ij), all_finite);
+                } else {
+                    all_finite = _validate(data_ij, all_finite);
+                }
+            }
+        }
+    }
+
+    for (npy_intp i = n_max; i < n; i++) {
+        f64 *dst_col = dst + i * ld;
+        for (npy_intp j = 0; j < m; j++) {
+            const f64 data_ij = *reinterpret_cast<const f64 *>(base + i * s1 + j * s0);
+            dst_col[j] = data_ij;
+
+            if constexpr (check_finite) {
+                if constexpr (is_complex) {
+                    all_finite = _validate(static_cast<const c64>(data_ij), all_finite);
+                } else {
+                    all_finite = _validate(data_ij, all_finite);
+                }
+            }
+        }
+    }
+
+    return all_finite;
+}
+
+/**
+ * @brief copy-and-transpose kernel for double precision complex numbers (c128), treats
+ * it as two f64 that should be moved "atomically."
+ */
+template <bool check_finite>
+__attribute__((target("avx2"), noinline)) bool
+_copy_transposed_avx_z(c128 *dst, const c128 *src, const npy_intp m, const npy_intp n,
+                       const npy_intp s0, const npy_intp s1, const npy_intp ld) {
+    bool all_finite = true;
+    const char *base = reinterpret_cast<const char *>(src);
+
+    const npy_intp block_size = 2;
+    const npy_intp m_max = m & ~(block_size - 1);
+    const npy_intp n_max = n & ~(block_size - 1);
+
+    for (npy_intp rb = 0; rb < m_max; rb += block_size) {
+        for (npy_intp cb = 0; cb < n_max; cb += block_size) {
+            // Treat c128 as two atomically organized f64's, thus in pointer arithmetic all
+            // offsets should be increased by a factor 2 to compensate.
+            const char *src_origin = base + cb * s1 + rb * s0;
+            f64 *dst_origin = reinterpret_cast<f64 *>(dst + cb * ld + rb);
+
+            // Load C-contiguous rows
+            __m256d r0 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 0 * s0));
+            __m256d r1 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 1 * s0));
+
+            if constexpr (check_finite) {
+                all_finite = _validate_avx_dz(r0, all_finite);
+                all_finite = _validate_avx_dz(r1, all_finite);
+            }
+
+            // Tranpose
+            __m256d t0 = _mm256_permute2f128_pd(r0, r1, 0x20);
+            __m256d t1 = _mm256_permute2f128_pd(r0, r1, 0x31);
+
+            // Store F-contiguous columns
+            _mm256_storeu_pd(dst_origin + 0 * ld, t0);
+            _mm256_storeu_pd(dst_origin + 1 * 2 * ld, t1);
+        }
+    }
+
+    // Cover remaining blocks
+    for (npy_intp i = m_max; i < m; i++) {
+        const char *src_row = base + i * s0;
+        for (npy_intp j = 0; j < n_max; j++) {
+            const c128 data_ij = *reinterpret_cast<const c128 *>(src_row + j * s1);
+            dst[i + j * ld] = data_ij;
+
+            if constexpr (check_finite) {
+                all_finite = _validate(data_ij, all_finite);
+            }
+        }
+    }
+
+    for (npy_intp i = n_max; i < n; i++) {
+        c128 *dst_col = dst + i * ld;
+        for (npy_intp j = 0; j < m; j++) {
+            const c128 data_ij = *reinterpret_cast<const c128 *>(base + i * s1 + j * s0);
+            dst_col[j] = data_ij;
+
+            if constexpr (check_finite) {
+                all_finite = _validate(data_ij, all_finite);
+            }
+        }
+    }
+
+    return all_finite;
+}
+
+template <typename T>
+bool copy_transposed_avx(T *dst, const T *src, const npy_intp m, const npy_intp n,
+                         const npy_intp s0, const npy_intp s1, const npy_intp ld,
+                         const bool check_finite) {
+    if constexpr (std::is_same_v<T, f32>) {
+        return check_finite ? _copy_transposed_avx_s<true>(dst, src, m, n, s0, s1, ld)
+                            : _copy_transposed_avx_s<false>(dst, src, m, n, s0, s1, ld);
+    } else if constexpr (std::is_same_v<T, f64>) {
+        return check_finite ? _copy_transposed_avx_cd<true, false>(dst, src, m, n, s0, s1, ld)
+                            : _copy_transposed_avx_cd<false, false>(dst, src, m, n, s0, s1, ld);
+    } else if constexpr (std::is_same_v<T, c64>) {
+        const f64 *src_d = reinterpret_cast<const f64 *>(src);
+        f64 *dst_d = reinterpret_cast<f64 *>(dst);
+        return check_finite ? _copy_transposed_avx_cd<true, true>(dst_d, src_d, m, n, s0, s1, ld)
+                            : _copy_transposed_avx_cd<false, true>(dst_d, src_d, m, n, s0, s1, ld);
+    } else if constexpr (std::is_same_v<T, c128>) {
+        return check_finite ? _copy_transposed_avx_z<true>(dst, src, m, n, s0, s1, ld)
+                            : _copy_transposed_avx_z<false>(dst, src, m, n, s0, s1, ld);
+    } else {
+        // XXX: raise error somehow?
+        return false;
+    }
 }

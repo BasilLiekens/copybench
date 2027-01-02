@@ -39,6 +39,21 @@ def blocked_copy_none(a: ArrayLike):
     return copybench.blocked_copy(a1, False)
 
 
+def avx_copy_np(a: ArrayLike):
+    a1 = np.asarray_chkfinite(a)
+    return copybench.avx_copy(a1, False)
+
+
+def avx_copy_native(a: ArrayLike):
+    a1 = np.asarray(a)
+    return copybench.avx_copy(a1, True)
+
+
+def avx_copy_none(a: ArrayLike):
+    a1 = np.asarray(a)
+    return copybench.avx_copy(a1, False)
+
+
 ## Helper function for timing
 def run_experiment(
     m: int, n: int, dtype: np.dtype, order: str, f: Callable, nRuns: int
@@ -68,6 +83,9 @@ def main():
         blocked_copy_np: "tab:blue",
         blocked_copy_native: "tab:orange",
         blocked_copy_none: "tab:green",
+        avx_copy_np: "tab:blue",
+        avx_copy_native: "tab:orange",
+        avx_copy_none: "tab:green",
     }
     linestyles = {
         single_copy_np: "-",
@@ -76,6 +94,9 @@ def main():
         blocked_copy_np: "--",
         blocked_copy_native: "--",
         blocked_copy_none: "--",
+        avx_copy_np: "-.",
+        avx_copy_native: "-.",
+        avx_copy_none: "-.",
     }
     labels = {
         single_copy_np: "single copy (np)",
@@ -84,6 +105,9 @@ def main():
         blocked_copy_np: "blocked copy (np)",
         blocked_copy_native: "blocked copy (native)",
         blocked_copy_none: "blocked copy (none)",
+        avx_copy_np: "AVX copy (np)",
+        avx_copy_native: "AVX copy (native)",
+        avx_copy_none: "AVX copy (none)",
     }
     markers = {"C": "o", "F": "x", "None": "v"}
 
