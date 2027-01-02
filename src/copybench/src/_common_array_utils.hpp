@@ -168,7 +168,7 @@ bool copy_transposed(T *dst, const T *src, const npy_intp m, const npy_intp n, c
 template <typename T, bool check_finite>
 bool _copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n,
                          const npy_intp s0, const npy_intp s1, const npy_intp ld) {
-    // For larger matrices (n >= 8), the array is partitioned as:
+    // For larger matrices (n >= block size), the array is partitioned as:
     // [       |   ]
     // [   A   |   ]
     // [       | C ]
@@ -185,8 +185,8 @@ bool _copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp 
     std::uint64_t abs_s0 = s0 < 0 ? 0 - static_cast<uint64_t>(s0) : s0;
     std::uint64_t abs_s1 = s1 < 0 ? 0 - static_cast<uint64_t>(s1) : s1;
 
-    const npy_intp block_size = 8;
-    const npy_intp m_max = m & ~(block_size - 1); // Round down to multiple of 8
+    const npy_intp block_size = 32 / sizeof(T);
+    const npy_intp m_max = m & ~(block_size - 1); // Round down to multiple of block size
     const npy_intp n_max = n & ~(block_size - 1);
 
     // Main 8x8 blocks: reverse pattern (sequential writes, strided reads)

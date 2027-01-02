@@ -68,8 +68,12 @@ def run_experiment(
     a_p = f(a)
 
     assert np.all(a == a_p), f"Copy not equal: {m=}, {n=}, {order=}, {f=}"
-    assert a_p.strides[-2] == np.finfo(dtype).bits / 8
-    assert a_p.strides[-1] == m * np.finfo(dtype).bits / 8
+    if np.isdtype(dtype, "complex floating"):
+        assert a_p.strides[-2] == np.finfo(dtype).bits / 4
+        assert a_p.strides[-1] == m * np.finfo(dtype).bits / 4
+    else:
+        assert a_p.strides[-2] == np.finfo(dtype).bits / 8
+        assert a_p.strides[-1] == m * np.finfo(dtype).bits / 8
 
     timer = timeit.Timer(lambda: f(a))
     return min(timer.repeat(repeat=5, number=nRuns)) / nRuns
