@@ -329,22 +329,20 @@ bool copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
  *          Can be used for both 32 bit floats and 64 bit complex numbers. Uses the fact
  *          that the exponent of NaN and inf is all ones.
  */
-__attribute__((target("avx2"))) static bool _validate_avx_sc(const __m256 r, bool all_finite) {
+__attribute__((target("avx2"))) static inline __m256i _validate_avx_sc(const __m256 r) {
     const __m256i exp_mask = _mm256_set1_epi32(0x7f800000);
     __m256i exp = _mm256_and_si256(_mm256_castps_si256(r), exp_mask);
-    __m256i tmp = _mm256_cmpeq_epi32(exp, exp_mask);
-    return all_finite && _mm256_testz_si256(tmp, tmp);
+    return _mm256_cmpeq_epi32(exp, exp_mask);
 }
 
 /**
  * @brief   Check finiteness of all 64 bit floats packed into an avx2 256 bit register.
  *          Can be used for both 64 bit floats and 128 bit complex numbers.
  */
-__attribute__((target("avx2"))) static bool _validate_avx_dz(const __m256d r, bool all_finite) {
+__attribute__((target("avx2"))) static inline __m256i _validate_avx_dz(const __m256d r) {
     const __m256i exp_mask = _mm256_set1_epi64x(0x7ff0000000000000);
     __m256i exp = _mm256_and_si256(_mm256_castpd_si256(r), exp_mask);
-    __m256i tmp = _mm256_cmpeq_epi64(exp, exp_mask);
-    return all_finite && _mm256_testz_si256(tmp, tmp);
+    return _mm256_cmpeq_epi64(exp, exp_mask);
 }
 
 /**
@@ -355,8 +353,8 @@ template <bool check_finite>
 __attribute__((target("avx2"), noinline)) bool
 _copy_transposed_avx_s(f32 *dst, const float *src, const npy_intp m, const npy_intp n,
                        const npy_intp s0, const npy_intp s1, const npy_intp ld) {
-    bool all_finite = true;
     const char *base = reinterpret_cast<const char *>(src);
+    __m256i mask = _mm256_setzero_si256();
 
     const npy_intp block_size = 8;
     const npy_intp m_max = m & ~(block_size - 1);
@@ -378,14 +376,14 @@ _copy_transposed_avx_s(f32 *dst, const float *src, const npy_intp m, const npy_i
             __m256 r7 = _mm256_loadu_ps(reinterpret_cast<const f32 *>(src_origin + 7 * s0));
 
             if constexpr (check_finite) {
-                all_finite = _validate_avx_sc(r0, all_finite);
-                all_finite = _validate_avx_sc(r1, all_finite);
-                all_finite = _validate_avx_sc(r2, all_finite);
-                all_finite = _validate_avx_sc(r3, all_finite);
-                all_finite = _validate_avx_sc(r4, all_finite);
-                all_finite = _validate_avx_sc(r5, all_finite);
-                all_finite = _validate_avx_sc(r6, all_finite);
-                all_finite = _validate_avx_sc(r7, all_finite);
+                mask = _mm256_or_si256(_validate_avx_sc(r0), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r1), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r2), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r3), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r4), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r5), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r6), mask);
+                mask = _mm256_or_si256(_validate_avx_sc(r7), mask);
             }
 
             // Perform transposition
@@ -428,6 +426,8 @@ _copy_transposed_avx_s(f32 *dst, const float *src, const npy_intp m, const npy_i
         }
     }
 
+    bool all_finite = _mm256_movemask_ps(_mm256_castsi256_ps(mask) == 0);
+
     // Cover remaining blocks
     for (npy_intp i = m_max; i < m; i++) {
         const char *src_row = base + i * s0;
@@ -467,8 +467,8 @@ template <bool check_finite, bool is_complex>
 __attribute__((target("avx2"), noinline)) bool
 _copy_transposed_avx_cd(f64 *dst, const f64 *src, const npy_intp m, const npy_intp n,
                         const npy_intp s0, const npy_intp s1, const npy_intp ld) {
-    bool all_finite = true;
     const char *base = reinterpret_cast<const char *>(src);
+    __m256i mask = _mm256_setzero_si256();
 
     const npy_intp block_size = 4;
     const npy_intp m_max = m & ~(block_size - 1);
@@ -487,15 +487,15 @@ _copy_transposed_avx_cd(f64 *dst, const f64 *src, const npy_intp m, const npy_in
 
             if constexpr (check_finite) {
                 if constexpr (is_complex) {
-                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r0), all_finite);
-                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r1), all_finite);
-                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r2), all_finite);
-                    all_finite = _validate_avx_sc(reinterpret_cast<__m256>(r3), all_finite);
+                    mask = _mm256_or_si256(_validate_avx_sc(reinterpret_cast<__m256>(r0)), mask);
+                    mask = _mm256_or_si256(_validate_avx_sc(reinterpret_cast<__m256>(r1)), mask);
+                    mask = _mm256_or_si256(_validate_avx_sc(reinterpret_cast<__m256>(r2)), mask);
+                    mask = _mm256_or_si256(_validate_avx_sc(reinterpret_cast<__m256>(r3)), mask);
                 } else {
-                    all_finite = _validate_avx_dz(r0, all_finite);
-                    all_finite = _validate_avx_dz(r1, all_finite);
-                    all_finite = _validate_avx_dz(r2, all_finite);
-                    all_finite = _validate_avx_dz(r3, all_finite);
+                    mask = _mm256_or_si256(_validate_avx_dz(r0), mask);
+                    mask = _mm256_or_si256(_validate_avx_dz(r1), mask);
+                    mask = _mm256_or_si256(_validate_avx_dz(r2), mask);
+                    mask = _mm256_or_si256(_validate_avx_dz(r3), mask);
                 }
             }
 
@@ -515,6 +515,13 @@ _copy_transposed_avx_cd(f64 *dst, const f64 *src, const npy_intp m, const npy_in
             _mm256_storeu_pd(dst_origin + 2 * ld, r2);
             _mm256_storeu_pd(dst_origin + 3 * ld, r3);
         }
+    }
+
+    bool all_finite = true;
+    if constexpr (is_complex) {
+        all_finite = _mm256_movemask_ps(_mm256_castsi256_ps(mask) == 0);
+    } else {
+        all_finite = _mm256_movemask_pd(_mm256_castsi256_pd(mask) == 0);
     }
 
     // Cover remaining blocks
@@ -561,8 +568,8 @@ template <bool check_finite>
 __attribute__((target("avx2"), noinline)) bool
 _copy_transposed_avx_z(c128 *dst, const c128 *src, const npy_intp m, const npy_intp n,
                        const npy_intp s0, const npy_intp s1, const npy_intp ld) {
-    bool all_finite = true;
     const char *base = reinterpret_cast<const char *>(src);
+    __m256i mask = _mm256_setzero_si256();
 
     const npy_intp block_size = 2;
     const npy_intp m_max = m & ~(block_size - 1);
@@ -580,8 +587,8 @@ _copy_transposed_avx_z(c128 *dst, const c128 *src, const npy_intp m, const npy_i
             __m256d r1 = _mm256_loadu_pd(reinterpret_cast<const f64 *>(src_origin + 1 * s0));
 
             if constexpr (check_finite) {
-                all_finite = _validate_avx_dz(r0, all_finite);
-                all_finite = _validate_avx_dz(r1, all_finite);
+                mask = _mm256_or_si256(_validate_avx_dz(r0), mask);
+                mask = _mm256_or_si256(_validate_avx_dz(r1), mask);
             }
 
             // Tranpose
@@ -593,6 +600,8 @@ _copy_transposed_avx_z(c128 *dst, const c128 *src, const npy_intp m, const npy_i
             _mm256_storeu_pd(dst_origin + 1 * 2 * ld, t1);
         }
     }
+
+    bool all_finite = _mm256_movemask_pd(_mm256_castsi256_pd(mask) == 0);
 
     // Cover remaining blocks
     for (npy_intp i = m_max; i < m; i++) {
