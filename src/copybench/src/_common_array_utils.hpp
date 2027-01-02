@@ -328,6 +328,12 @@ bool copy_transposed_v2(T *dst, const T *src, const npy_intp m, const npy_intp n
  * @brief   Check finiteness of all 32 bit floats packed into an avx2 256 bit register.
  *          Can be used for both 32 bit floats and 64 bit complex numbers. Uses the fact
  *          that the exponent of NaN and inf is all ones.
+ *
+ * @param[in] r The 256 bit register containing 32 bit floats or 64 bit complex numbers.
+ *
+ * @returns a mask with all-ones at a given location when the exponent of the
+ *          corresponding 32 bit float was all ones which is indicative of infinity
+ *          or NaN.
  */
 __attribute__((target("avx2"))) static inline __m256i _validate_avx_sc(const __m256 r) {
     const __m256i exp_mask = _mm256_set1_epi32(0x7f800000);
@@ -338,6 +344,12 @@ __attribute__((target("avx2"))) static inline __m256i _validate_avx_sc(const __m
 /**
  * @brief   Check finiteness of all 64 bit floats packed into an avx2 256 bit register.
  *          Can be used for both 64 bit floats and 128 bit complex numbers.
+ *
+ * @param[in] r The 256 bit register containing 64 bit floats or 128 bit complex numbers.
+ *
+ * @returns a mask with all-ones at a given location when the exponent of the
+ *          corresponding 64 bit float was all ones which is indicative of infinity
+ *          or NaN.
  */
 __attribute__((target("avx2"))) static inline __m256i _validate_avx_dz(const __m256d r) {
     const __m256i exp_mask = _mm256_set1_epi64x(0x7ff0000000000000);
@@ -348,10 +360,21 @@ __attribute__((target("avx2"))) static inline __m256i _validate_avx_dz(const __m
 /**
  * @brief copy-and-transpose operation making use of AVX2 instructions to perform copy-and-tranpose
  * on input with C-contiguous rows, specialized for real single precision inputs.
+ *
+ * @param[out]  dst Upon exit, contains an F-ordered version of the input float array @p src.
+ * @param[in]   src The float input slice to be copied.
+ * @param[in]   m   The number of rows of the input slice.
+ * @param[in]   n   The number of columns of the input slice.
+ * @param[in]   s0  Strides along the columns, in bytes.
+ * @param[in]   s1  Strides along the rows, in bytes.
+ * @param[in]   ld  Leading dimension of @p dst.
+ *
+ * Returns a boolean value indicating whether all elements of the input slice are finite when
+ * `check_finite` is enabled.
  */
 template <bool check_finite>
 __attribute__((target("avx2"), noinline)) bool
-_copy_transposed_avx_s(f32 *dst, const float *src, const npy_intp m, const npy_intp n,
+_copy_transposed_avx_s(f32 *dst, const f32 *src, const npy_intp m, const npy_intp n,
                        const npy_intp s0, const npy_intp s1, const npy_intp ld) {
     const char *base = reinterpret_cast<const char *>(src);
     __m256i mask = _mm256_setzero_si256();
@@ -460,8 +483,19 @@ _copy_transposed_avx_s(f32 *dst, const float *src, const npy_intp m, const npy_i
  * @brief copy-and-transpose operation making use of AVX2 instructions to perform copy-and-tranpose
  * on C-ordered input, specialized for double precision inputs.
  *
- * This can also be used for single precision complex numbers (c64) since that also requires moving
- * 64 bits "atomically."
+ * This can also be used for complex float numbers (c64) since that also requires moving 64 bits
+ * "atomically."
+ *
+ * @param[out]  dst Upon exit, contains an F-ordered version of the input double/complex float array @p src.
+ * @param[in]   src The double/complex float input slice to be copied.
+ * @param[in]   m   The number of rows of the input slice.
+ * @param[in]   n   The number of columns of the input slice.
+ * @param[in]   s0  Strides along the columns, in bytes.
+ * @param[in]   s1  Strides along the rows, in bytes.
+ * @param[in]   ld  Leading dimension of @p dst.
+ *
+ * Returns a boolean value indicating whether all elements of the input slice are finite when
+ * `check_finite` is enabled.
  */
 template <bool check_finite, bool is_complex>
 __attribute__((target("avx2"), noinline)) bool
@@ -563,6 +597,17 @@ _copy_transposed_avx_cd(f64 *dst, const f64 *src, const npy_intp m, const npy_in
 /**
  * @brief copy-and-transpose kernel for double precision complex numbers (c128), treats
  * it as two f64 that should be moved "atomically."
+ *
+ * @param[out]  dst Upon exit, contains an F-ordered version of the input complex double array @p src.
+ * @param[in]   src The complex double input slice to be copied.
+ * @param[in]   m   The number of rows of the input slice.
+ * @param[in]   n   The number of columns of the input slice.
+ * @param[in]   s0  Strides along the columns, in bytes.
+ * @param[in]   s1  Strides along the rows, in bytes.
+ * @param[in]   ld  Leading dimension of @p dst.
+ *
+ * Returns a boolean value indicating whether all elements of the input slice are finite when
+ * `check_finite` is enabled.
  */
 template <bool check_finite>
 __attribute__((target("avx2"), noinline)) bool
